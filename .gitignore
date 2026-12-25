@@ -40,3 +40,7 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 !.env.example
+
+# Số liệu thật và script chứa số thật: chỉ đưa lên bản mã hoá secure/data.enc
+/data/
+/etl/

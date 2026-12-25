@@ -2,11 +2,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { Mail, Send, CheckCircle2, XCircle, AlertTriangle, AlertOctagon, Info } from "lucide-react";
 import { useData } from "@/components/providers";
-import { Badge, Card, PageTitle, btn } from "@/components/ui";
-import { evaluateAlerts, type Severity } from "@/lib/alerts";
+import { Badge, Card, PageTitle, btn, selectCls } from "@/components/ui";
+import { evaluateAlerts, latestMonth, type Severity } from "@/lib/alerts";
 import { ALERT_RULES } from "@/config/alert-rules";
 import { fmtPct, fmtVND } from "@/lib/format";
-import { addDays } from "@/lib/dates";
+import { monthLabel } from "@/lib/kpi";
 
 const SEV: Record<Severity, { label: string; tone: "bad" | "warn" | "info"; Icon: typeof Info }> = {
   critical: { label: "Nghiêm trọng", tone: "bad", Icon: AlertOctagon },
@@ -19,8 +19,11 @@ function Status ({ ok }: { ok?: boolean }) {
 }
 
 export default function Alerts() {
-  const { ds } = useData();
-  const alerts = useMemo(() => evaluateAlerts(ds), [ds]);
+  const { facts } = useData();
+  const months = useMemo(() => [...new Set(facts.map((f) => f.t))].sort().reverse(), [facts]);
+  const [pick, setPick] = useState<string | null>(null);
+  const t = pick ?? latestMonth(facts);
+  const alerts = useMemo(() => evaluateAlerts(facts, t), [facts, t]);
   const [channels, setChannels] = useState<{ telegram: boolean; email: boolean } | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -35,21 +38,17 @@ export default function Alerts() {
   };
 
   const rules = [
-    ["Trạng thái tài khoản", "Tài khoản bị giới hạn / vô hiệu hoá", "Nghiêm trọng"],
-    ["Ngừng phân phối", "Chiến dịch Active nhưng hôm qua chi 0đ", "Nghiêm trọng"],
-    ["Sắp hết số dư (prepaid)", `Số dư đủ chạy < ${ALERT_RULES.balanceDaysLeft} ngày theo TB 7 ngày`, "Cảnh báo / NT nếu < 1 ngày"],
-    ["Spending limit", `Đã dùng ≥ ${fmtPct(ALERT_RULES.spendCapUsed, 0)} giới hạn chi tiêu`, "Cảnh báo"],
-    ["Pacing tháng", `> ${fmtPct(ALERT_RULES.pacingOver, 0)} hoặc < ${fmtPct(ALERT_RULES.pacingUnder, 0)} kế hoạch chia theo ngày`, "Cảnh báo / Thông tin"],
-    ["Vượt ngân sách ngày", `Hôm qua chi > ${fmtPct(ALERT_RULES.dailyOverspend, 0)} ngân sách ngày`, "Cảnh báo"],
-    ["ROAS dưới mục tiêu", `ROAS 3 ngày < ${fmtPct(ALERT_RULES.roasBelowTarget, 0)} mục tiêu (chi 3 ngày ≥ ${fmtVND(ALERT_RULES.minSpend3d, true)})`, "Cảnh báo"],
-    ["CPA tăng đột biến", `CPA 3 ngày > ${fmtPct(ALERT_RULES.cpaSpike, 0)} CPA 14 ngày trước đó`, "Cảnh báo"],
+    ["Không đạt KPI", `Thực hiện dưới ${fmtPct(ALERT_RULES.kpiWarn, 0)} KPI, đỏ nếu dưới ${fmtPct(ALERT_RULES.kpiCritical, 0)}`],
+    ["Chi lệch ngân sách", `Một nhãn hàng lệch quá ${fmtPct(ALERT_RULES.budgetDrift, 0)} (hai chiều)`],
+    ["Đơn giá cao hơn kế hoạch", `Trên ${fmtPct(ALERT_RULES.costOverPlan, 0)}, hạng mục chi từ ${fmtVND(ALERT_RULES.minSpend, true)}`],
+    ["Đơn giá tăng nhanh", `Cao hơn bình quân 3 tháng trước ${fmtPct(ALERT_RULES.costSpike, 0)}`],
   ];
 
   return (
     <>
-      <PageTitle title="Cảnh báo" desc={`Đánh giá trên dữ liệu chốt đến hết ngày ${addDays(ds.today, -1)}. Lịch tự động gửi lúc 08:00 giờ Việt Nam qua Telegram và Email cá nhân.`} />
+      <PageTitle title="Cảnh báo" desc="Chấm theo báo cáo KPI từng tháng. Lịch tự động gửi 08:00 ngày 5 hằng tháng qua Telegram và Email, sau khi đã cấu hình." right={<select className={selectCls} aria-label="Tháng" value={t} onChange={(e) => setPick(e.target.value)}>{months.map((m) => <option key={m} value={m}>{monthLabel(m)}</option>)}</select>} />
       <div className="grid gap-4 xl:grid-cols-3">
-        <Card className="xl:col-span-2" title={`${alerts.length} cảnh báo đang mở`} subtitle={`${alerts.filter((a) => a.severity === "critical").length} nghiêm trọng · ${alerts.filter((a) => a.severity === "warning").length} cảnh báo · ${alerts.filter((a) => a.severity === "info").length} thông tin`}>
+        <Card className="xl:col-span-2" title={`${alerts.length} điểm cần xem ở ${monthLabel(t || "2026-01")}`} subtitle={`${alerts.filter((a) => a.severity === "critical").length} nghiêm trọng · ${alerts.filter((a) => a.severity === "warning").length} cảnh báo · ${alerts.filter((a) => a.severity === "info").length} thông tin`}>
           {alerts.length === 0 ? <p className="py-6 text-center text-sm text-muted">✅ Không có cảnh báo nào.</p> : (
             <ul className="space-y-2">
               {alerts.map((a) => {
@@ -67,18 +66,17 @@ export default function Alerts() {
               })}
             </ul>
           )}
-          {ds.source !== "demo" && <p className="mt-3 rounded-lg bg-warn/10 p-2 text-xs text-warn">Bạn đang xem dữ liệu CSV nhập trên trình duyệt. Lịch gửi tự động trên server vẫn dùng nguồn dữ liệu server (hiện là demo) cho đến khi kết nối DB/API ở giai đoạn 2.</p>}
         </Card>
         <div className="space-y-4">
           <Card title="Kênh nhận cảnh báo">
             <div className="space-y-4 text-sm">
               <div>
                 <div className="flex items-center justify-between"><span className="flex items-center gap-2 font-medium"><Send size={16} /> Telegram</span><Status ok={channels?.telegram} /></div>
-                <div className="mt-2 flex gap-2"><button className={btn} disabled={!channels?.telegram || !!busy} onClick={() => send("telegram", true)}>Gửi thử</button><button className={btn} disabled={!channels?.telegram || !!busy} onClick={() => send("telegram", false)}>Gửi cảnh báo hiện tại</button></div>
+                <div className="mt-2 flex gap-2"><button className={btn} disabled={!channels?.telegram || !!busy} onClick={() => send("telegram", true)}>Gửi thử</button><button className={btn} disabled={!channels?.telegram || !!busy} onClick={() => send("telegram", false)}>Gửi tháng mới nhất</button></div>
               </div>
               <div>
                 <div className="flex items-center justify-between"><span className="flex items-center gap-2 font-medium"><Mail size={16} /> Email</span><Status ok={channels?.email} /></div>
-                <div className="mt-2 flex gap-2"><button className={btn} disabled={!channels?.email || !!busy} onClick={() => send("email", true)}>Gửi thử</button><button className={btn} disabled={!channels?.email || !!busy} onClick={() => send("email", false)}>Gửi cảnh báo hiện tại</button></div>
+                <div className="mt-2 flex gap-2"><button className={btn} disabled={!channels?.email || !!busy} onClick={() => send("email", true)}>Gửi thử</button><button className={btn} disabled={!channels?.email || !!busy} onClick={() => send("email", false)}>Gửi tháng mới nhất</button></div>
               </div>
               {msg && <p className="rounded-lg bg-card-2 p-2 text-xs">{msg}</p>}
               <details className="text-xs text-muted">
@@ -94,7 +92,7 @@ export default function Alerts() {
             </div>
           </Card>
           <Card title="Quy tắc đang áp dụng" subtitle="Sửa ngưỡng trong src/config/alert-rules.ts">
-            <table className="w-full text-xs"><tbody>{rules.map(([n, d, s]) => <tr key={n} className="border-t border-line/60 align-top"><td className="py-1.5 pr-2 font-medium">{n}</td><td className="py-1.5 pr-2 text-muted">{d}</td><td className="py-1.5 text-right text-muted">{s}</td></tr>)}</tbody></table>
+            <table className="w-full text-xs"><tbody>{rules.map(([n, d]) => <tr key={n} className="border-t border-line/60 align-top"><td className="py-1.5 pr-2 font-medium">{n}</td><td className="py-1.5 pr-2 text-muted">{d}</td></tr>)}</tbody></table>
           </Card>
         </div>
       </div>
