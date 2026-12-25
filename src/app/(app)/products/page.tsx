@@ -1,8 +1,9 @@
 "use client";
 import { useMemo, useState } from "react";
-import { useData, useIsDark, useSet } from "@/components/providers";
+import { useIsDark, useSet, useSlice } from "@/components/providers";
 import { Card, Kpi, Loading, PageTitle, selectCls } from "@/components/ui";
 import { ComboChart } from "@/components/charts";
+import { PairChart, sumOf } from "@/components/compare";
 import { DataTable } from "@/components/table";
 import { accent } from "@/lib/palette";
 import { monthLabel, ratio } from "@/lib/kpi";
@@ -14,26 +15,30 @@ const NAME: [RegExp, string][] = [[/lẩu thái/i, "Lẩu Thái"], [/xốt vang/
 const nameOf = (g: string) => NAME.find(([r]) => r.test(g))?.[1] ?? g;
 
 export default function Products() {
-  const { s } = useData();
+  const { inSel, inA, inB, pair, on, multi, selLabel } = useSlice();
+  const keep = on ? inA : inSel;
   const dark = useIsDark();
   const { rows, error } = useSet<P>(["products"]);
   const [g, setG] = useState("all");
-  const base = useMemo(() => (rows ?? []).filter((r) => { const m = Number(r[0].slice(5)); return s.years.includes(r[0].slice(0, 4)) && m >= s.from && m <= s.to; }), [rows, s]);
+  const base = useMemo(() => (rows ?? []).filter((r) => keep(r[0])), [rows, keep]);
   const list = g === "all" ? base : base.filter((r) => nameOf(r[1]) === g);
   if (!rows) return <Loading error={error} />;
   const by = new Map<string, { n: number; s: number; r: number; c: number; e: number; m: Set<string> }>();
   for (const r of base) { const k = nameOf(r[1]); const o = by.get(k) ?? { n: 0, s: 0, r: 0, c: 0, e: 0, m: new Set() }; o.n++; o.s += r[8]; o.r += r[4] ?? 0; o.c += r[6] ?? 0; o.e += r[7] ?? 0; o.m.add(r[0]); by.set(k, o); }
   const B = [...by].sort((a, b) => b[1].s - a[1].s);
   // một chiến dịch có thể nằm ở hai sheet (vd. SPĐT Gia Vị và Bài ONEPRO): tổng chỉ tính một lần
-  const seen = new Set<string>(), uniq = list.filter((r) => { const k = `${r[0]}|${r[3]}|${r[8]}`; return seen.has(k) ? false : (seen.add(k), true); });
+  const dedupe = (l: P[]) => { const seen = new Set<string>(); return l.filter((r) => { const k = `${r[0]}|${r[3]}|${r[8]}`; return seen.has(k) ? false : (seen.add(k), true); }); };
+  const uniq = dedupe(list), old = multi ? [] : dedupe(rows.filter((r) => inB(r[0]) && (g === "all" || nameOf(r[1]) === g)));
   const mon = new Map<string, number>(); for (const r of uniq) mon.set(r[0], (mon.get(r[0]) ?? 0) + r[8]);
-  const T = uniq.reduce((a, r) => ({ s: a.s + r[8], r: a.r + (r[4] ?? 0), c: a.c + (r[6] ?? 0), e: a.e + (r[7] ?? 0) }), { s: 0, r: 0, c: 0, e: 0 });
+  const tot = (l: P[]) => ({ s: sumOf(l, (r) => r[8]), r: sumOf(l, (r) => r[4]), c: sumOf(l, (r) => r[6]), e: sumOf(l, (r) => r[7]) });
+  const T = tot(uniq), O = tot(old), vs = old.length ? pair.labelB : undefined;
+  const d = (x: number, y: number, h: string, cost = true) => (vs ? { cur: x, prev: y, vs, ...(cost ? { higherIsBetter: false } : { neutral: true }) } : { hint: h });
   return (
     <>
-      <PageTitle title="Sản phẩm đặc trưng" desc="Các sheet SPĐT, sản phẩm mới và Vị Xưa miền Trung. Đây là phần tách riêng của quảng cáo Facebook, tiền ở đây đã nằm trong tổng chi Facebook." right={<select className={selectCls} aria-label="Sản phẩm" value={g} onChange={(e) => setG(e.target.value)}><option value="all">Mọi sản phẩm</option>{B.map(([k]) => <option key={k}>{k}</option>)}</select>} />
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4"><Kpi label="Chi" value={fmtVND(T.s, true)} hint={`${fmtNum(uniq.length)} chiến dịch × tháng${uniq.length < list.length ? `, đã bỏ ${list.length - uniq.length} dòng trùng giữa các sheet` : ""}`} /><Kpi label="Đơn giá reach" value={fmtCost(ratio(T.s, T.r))} hint={`${fmtNum(T.r)} reach`} /><Kpi label="Đơn giá tương tác" value={fmtCost(ratio(T.s, T.e))} hint={`${fmtNum(T.e)} tương tác`} /><Kpi label="Đơn giá click" value={fmtCost(ratio(T.s, T.c))} hint={`${fmtNum(T.c)} click`} /></div>
+      <PageTitle title={`Sản phẩm đặc trưng · ${on ? pair.labelA : selLabel}`} desc="Các sheet SPĐT, sản phẩm mới và Vị Xưa miền Trung. Đây là phần tách riêng của quảng cáo Facebook, tiền ở đây đã nằm trong tổng chi Facebook." right={<select className={selectCls} aria-label="Sản phẩm" value={g} onChange={(e) => setG(e.target.value)}><option value="all">Mọi sản phẩm</option>{B.map(([k]) => <option key={k}>{k}</option>)}</select>} />
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4"><Kpi label="Chi" value={fmtVND(T.s, true)} {...d(T.s, O.s, `${fmtNum(uniq.length)} chiến dịch × tháng${uniq.length < list.length ? `, đã bỏ ${list.length - uniq.length} dòng trùng giữa các sheet` : ""}`, false)} /><Kpi label="Đơn giá reach" value={fmtCost(ratio(T.s, T.r))} {...d(ratio(T.s, T.r), ratio(O.s, O.r), `${fmtNum(T.r)} reach`)} /><Kpi label="Đơn giá tương tác" value={fmtCost(ratio(T.s, T.e))} {...d(ratio(T.s, T.e), ratio(O.s, O.e), `${fmtNum(T.e)} tương tác`)} /><Kpi label="Đơn giá click" value={fmtCost(ratio(T.s, T.c))} {...d(ratio(T.s, T.c), ratio(O.s, O.c), `${fmtNum(T.c)} click`)} /></div>
       <div className="mt-4 grid gap-4 xl:grid-cols-2">
-        <Card title="Chi theo tháng"><ComboChart data={[...mon].sort((a, b) => a[0].localeCompare(b[0])).map(([t, v]) => ({ t: monthLabel(t), v }))} xKey="t" series={[{ key: "v", label: "Chi", color: accent(dark) }]} fmt={fmtShort} /></Card>
+        <Card title={g === "all" ? "Chi theo tháng" : `Chi theo tháng · ${g}`}>{on ? <PairChart get={(t) => sumOf(dedupe(rows.filter((r) => r[0] === t && (g === "all" || nameOf(r[1]) === g))), (r) => r[8]) || null} /> : <ComboChart data={[...mon].sort((a, b) => a[0].localeCompare(b[0])).map(([t, v]) => ({ t: monthLabel(t), v }))} xKey="t" series={[{ key: "v", label: "Chi", color: accent(dark) }]} fmt={fmtShort} />}</Card>
         <Card title="So sánh sản phẩm"><DataTable file="san-pham.csv" maxH="300px" rows={B} id={(x) => x[0]} cols={[
           { key: "n", label: "Sản phẩm", value: (x) => x[0] }, { key: "m", label: "Số tháng", num: true, value: (x) => x[1].m.size }, { key: "s", label: "Chi", num: true, value: (x) => x[1].s, cell: (x) => fmtVND(x[1].s, true) },
           { key: "r", label: "đ/reach", num: true, value: (x) => ratio(x[1].s, x[1].r), cell: (x) => fmtCost(ratio(x[1].s, x[1].r)) }, { key: "e", label: "đ/tương tác", num: true, value: (x) => ratio(x[1].s, x[1].e), cell: (x) => fmtCost(ratio(x[1].s, x[1].e)) }, { key: "c", label: "đ/click", num: true, value: (x) => ratio(x[1].s, x[1].c), cell: (x) => fmtCost(ratio(x[1].s, x[1].c)) },

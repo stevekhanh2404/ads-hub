@@ -3,6 +3,7 @@ import { useMemo } from "react";
 import { brandMatch, useData, useIsDark, useSlice } from "@/components/providers";
 import { Card, Kpi, PageTitle } from "@/components/ui";
 import { ComboChart } from "@/components/charts";
+import { ComparePanel, PairChart } from "@/components/compare";
 import { DataTable } from "@/components/table";
 import { accent, SEQ_BLUE } from "@/lib/palette";
 import { groupBy, monthLabel, ratio, sum } from "@/lib/kpi";
@@ -10,7 +11,8 @@ import { fmtDelta, fmtPct, fmtShort, fmtVND } from "@/lib/format";
 
 export default function Budget() {
   const { core, s, facts } = useData();
-  const { cur, dim } = useSlice();
+  const { all, cur, on, pair, selLabel } = useSlice();
+  const byT = useMemo(() => groupBy(all, (f) => f.t), [all]);
   const dark = useIsDark();
   const t = sum(cur);
   const M = useMemo(() => [...groupBy(cur, (f) => f.t)].sort((a, b) => a[0].localeCompare(b[0])), [cur]);
@@ -26,15 +28,16 @@ export default function Budget() {
   const allB = s.brand === "all" && s.platform === "all";
   return (
     <>
-      <PageTitle title="Ngân sách & kế hoạch" desc="Ngân sách duyệt so với thực chi, theo tháng và nhãn hàng. Chưa gồm VAT trừ khi ghi rõ." />
+      <PageTitle title={`Ngân sách & kế hoạch · ${selLabel}`} desc="Ngân sách duyệt so với thực chi, theo tháng và nhãn hàng. Chưa gồm VAT trừ khi ghi rõ." />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Kpi label="Ngân sách trong bộ lọc" value={fmtVND(t.budget, true)} hint={`${M.length} tháng`} />
+        <Kpi label="Ngân sách" value={fmtVND(t.budget, true)} hint={`${M.length} tháng`} />
         <Kpi label="Thực chi" value={fmtVND(t.spend, true)} hint={`Chênh ${fmtVND(t.spend - t.budget, true)}`} />
         <Kpi label="Thực chi gồm VAT" value={allB ? fmtVND(vat.reduce((a, v) => a + v[2], 0), true) : "–"} hint={allB ? `VAT ${fmtVND(vat.reduce((a, v) => a + v[2] - v[1], 0), true)}` : "Chỉ có ở mức tổng công ty"} />
         <Kpi label="Kế hoạch T12/2026" value={fmtVND(planT, true)} hint={`Cả năm 2026 ≈ ${fmtVND(y26.budget + planT, true)}`} />
       </div>
-      <Card className="mt-4" title="Ngân sách và thực chi theo tháng" subtitle="VND">
-        <ComboChart height={300} data={M.map(([k, x]) => ({ t: monthLabel(k), b: x.budget, s: x.spend }))} xKey="t" series={[{ key: "b", label: "Ngân sách", color: dark ? "#5a5d63" : "#b4bac3" }, { key: "s", label: "Thực chi", color: accent(dark) }]} />
+      <ComparePanel />
+      <Card className="mt-4" title={on ? `Thực chi ${pair.labelA} và ${pair.labelB}` : "Ngân sách và thực chi theo tháng"} subtitle="VND">
+        {on ? <PairChart height={300} get={(m) => byT.get(m)?.spend} /> : <ComboChart height={300} labels={M.length <= 3} data={M.map(([k, x]) => ({ t: monthLabel(k), b: x.budget, s: x.spend }))} xKey="t" series={[{ key: "b", label: "Ngân sách", color: dark ? "#5a5d63" : "#b4bac3" }, { key: "s", label: "Thực chi", color: accent(dark) }]} />}
       </Card>
       <Card className="mt-4" title="Thực chi từng nhãn hàng theo tháng" subtitle="Triệu đồng. Ô đậm là chi nhiều. Ô có dấu ▲ chi vượt ngân sách trên 10%, ▼ chi thiếu trên 10%.">
         <div className="overflow-x-auto rounded-lg border border-line"><table className="border-collapse text-xs">
@@ -61,7 +64,7 @@ export default function Budget() {
             { key: "l", label: "Thực chi T12/25", num: true, value: (x) => dec25.get(x[1])?.spend ?? null, cell: (x) => (dec25.get(x[1]) ? fmtVND(dec25.get(x[1])!.spend, true) : "–") },
             { key: "g", label: "Thay đổi", num: true, value: (x) => ratio(x[5] ?? NaN, dec25.get(x[1])?.spend ?? NaN) - 1, cell: (x) => (dec25.get(x[1])?.spend ? fmtDelta((x[5] ?? 0) / dec25.get(x[1])!.spend - 1) : "mới") },
           ]} />
-          {(s.platform !== "all" || !cur.some(dim)) && <p className="mt-2 text-xs text-muted">Bảng này không lọc theo nền tảng.</p>}
+          {s.platform !== "all" && <p className="mt-2 text-xs text-muted">Bảng này không lọc theo nền tảng.</p>}
         </Card>
       </div>
     </>

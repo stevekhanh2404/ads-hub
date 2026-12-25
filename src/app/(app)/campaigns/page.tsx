@@ -1,8 +1,9 @@
 "use client";
 import { useMemo, useState } from "react";
-import { brandMatch, useData, useIsDark, useSet } from "@/components/providers";
+import { brandMatch, useData, useIsDark, useSet, useSlice } from "@/components/providers";
 import { Card, Kpi, Loading, PageTitle, selectCls } from "@/components/ui";
 import { ComboChart } from "@/components/charts";
+import { PairChart, sumOf } from "@/components/compare";
 import { DataTable } from "@/components/table";
 import { PLATFORMS, platformColor } from "@/lib/palette";
 import { monthLabel, ratio } from "@/lib/kpi";
@@ -14,33 +15,39 @@ type Ad = [string, string, string, string, string, number | null, number | null,
 export default function Campaigns() {
   const { s } = useData();
   const dark = useIsDark();
-  const { rows, error } = useSet<Ad>(s.years.map((y) => `ads-${y}`));
+  const { inSel, inA, inB, pair, on, multi, selLabel } = useSlice();
+  const yrs = [...new Set([...s.years, ...(multi ? [] : pair.b.map((t) => t.slice(0, 4)))])].sort();
+  const { rows, error } = useSet<Ad>(yrs.map((y) => `ads-${y}`));
   const [q, setQ] = useState("");
   const [obj, setObj] = useState("all");
-  const list = useMemo(() => {
+  const match = useMemo(() => {
     const k = q.trim().toLocaleLowerCase("vi");
-    return (rows ?? []).filter((r) => { const m = Number(r[0].slice(5)); return m >= s.from && m <= s.to && brandMatch(s.brand, r[2]) && (s.platform === "all" || r[1] === s.platform) && (obj === "all" || r[3] === obj) && (!k || r[4].toLocaleLowerCase("vi").includes(k)); });
-  }, [rows, s, q, obj]);
+    return (rows ?? []).filter((r) => brandMatch(s.brand, r[2]) && (s.platform === "all" || r[1] === s.platform) && (obj === "all" || r[3] === obj) && (!k || r[4].toLocaleLowerCase("vi").includes(k)));
+  }, [rows, s.brand, s.platform, q, obj]);
+  const list = useMemo(() => match.filter((r) => (on ? inA(r[0]) : inSel(r[0]))), [match, on, inA, inSel]);
+  const base = useMemo(() => (multi ? [] : match.filter((r) => inB(r[0]))), [match, multi, inB]);
   const objs = useMemo(() => [...new Set((rows ?? []).map((r) => r[3]))].sort(), [rows]);
-  const spend = list.reduce((a, r) => a + r[11], 0);
   const mon = useMemo(() => {
     const m = new Map<string, Record<string, number>>();
     for (const r of list) { const o = m.get(r[0]) ?? {}; o[r[1]] = (o[r[1]] ?? 0) + 1; m.set(r[0], o); }
     return [...m].sort((a, b) => a[0].localeCompare(b[0])).map(([t, o]) => ({ t: monthLabel(t), ...o }));
   }, [list]);
   if (!rows) return <Loading error={error} />;
-  const clicks = list.reduce((a, r) => a + (r[7] ?? 0), 0), impr = list.reduce((a, r) => a + (r[6] ?? 0), 0);
+  const T = (l: Ad[]) => ({ n: l.length, s: sumOf(l, (r) => r[11]), c: sumOf(l, (r) => r[7]), i: sumOf(l, (r) => r[6]) });
+  const x = T(list), y = T(base), vs = base.length && pair.a.length === pair.b.length ? pair.labelB : undefined;
+  const d = (p: number, r: number, up?: boolean) => (vs ? { cur: p, prev: r, vs, ...(up === undefined ? { neutral: true } : { higherIsBetter: up }) } : {});
+  const count = (t: string) => match.filter((r) => r[0] === t).length;
   return (
     <>
-      <PageTitle title="Chiến dịch" desc="Từng chiến dịch theo tháng, lấy từ các sheet QUẢNG CÁO FACEBOOK, GOOGLE, TIKTOK, ZALO. Một chiến dịch chạy 2 tháng sẽ có 2 dòng." />
+      <PageTitle title={`Chiến dịch · ${on ? pair.labelA : selLabel}`} desc="Từng chiến dịch theo tháng, lấy từ các sheet QUẢNG CÁO FACEBOOK, GOOGLE, TIKTOK, ZALO. Một chiến dịch chạy 2 tháng sẽ có 2 dòng." />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Kpi label="Dòng chiến dịch × tháng" value={fmtNum(list.length)} />
-        <Kpi label="Tổng chi" value={fmtVND(spend, true)} hint={`Bình quân ${fmtVND(ratio(spend, list.length), true)}/dòng`} />
-        <Kpi label="CPM bình quân" value={fmtVND(ratio(spend, impr) * 1000)} hint={`${fmtNum(impr)} hiển thị`} />
-        <Kpi label="CTR bình quân" value={fmtPct(ratio(clicks, impr), 2)} hint={`${fmtNum(clicks)} click`} />
+        <Kpi label="Dòng chiến dịch × tháng" value={fmtNum(x.n)} {...d(x.n, y.n)} />
+        <Kpi label="Tổng chi" value={fmtVND(x.s, true)} {...(vs ? d(x.s, y.s) : { hint: `Bình quân ${fmtVND(ratio(x.s, x.n), true)}/dòng` })} />
+        <Kpi label="CPM bình quân" value={fmtVND(ratio(x.s, x.i) * 1000)} {...(vs ? d(ratio(x.s, x.i), ratio(y.s, y.i), false) : { hint: `${fmtNum(x.i)} hiển thị` })} />
+        <Kpi label="CTR bình quân" value={fmtPct(ratio(x.c, x.i), 2)} {...(vs ? d(ratio(x.c, x.i), ratio(y.c, y.i), true) : { hint: `${fmtNum(x.c)} click` })} />
       </div>
       <Card className="mt-4" title="Số chiến dịch chạy mỗi tháng" subtitle="Số chiến dịch tăng nhanh hơn ngân sách thì tiền mỗi chiến dịch mỏng đi">
-        <ComboChart data={mon} xKey="t" height={220} fmt={fmtNum} series={PLATFORMS.filter((p) => mon.some((x) => p in x)).map((p) => ({ key: p, label: p, color: platformColor(p, dark), stack: "s" }))} />
+        {on ? <PairChart height={220} fmt={fmtNum} get={(t) => count(t) || null} /> : <ComboChart data={mon} xKey="t" height={220} fmt={fmtNum} series={PLATFORMS.filter((p) => mon.some((x) => p in x)).map((p) => ({ key: p, label: p, color: platformColor(p, dark), stack: "s" }))} />}
       </Card>
       <Card className="mt-4" title="Danh sách" right={<div className="flex flex-wrap gap-2"><input className={`${selectCls} w-56`} placeholder="Tìm tên chiến dịch…" aria-label="Tìm tên chiến dịch" value={q} onChange={(e) => setQ(e.target.value)} /><select className={selectCls} aria-label="Mục tiêu" value={obj} onChange={(e) => setObj(e.target.value)}><option value="all">Mọi mục tiêu</option>{objs.map((o) => <option key={o}>{o}</option>)}</select></div>}>
         <DataTable file="chien-dich.csv" rows={list} id={(_, i) => String(i)} sort={{ key: "s", desc: true }} cols={[

@@ -1,9 +1,10 @@
 "use client";
 import { useMemo, useState } from "react";
 import { ExternalLink } from "lucide-react";
-import { useData, useIsDark, useSet } from "@/components/providers";
+import { useIsDark, useSet, useSlice } from "@/components/providers";
 import { Card, Kpi, Loading, PageTitle, selectCls } from "@/components/ui";
 import { ComboChart } from "@/components/charts";
+import { PairChart, sumOf } from "@/components/compare";
 import { DataTable } from "@/components/table";
 import { accent } from "@/lib/palette";
 import { monthLabel, ratio } from "@/lib/kpi";
@@ -16,25 +17,30 @@ const pageOf = (n: string) => PAGE.find(([r]) => r.test(n))?.[1] ?? n;
 const safe = (u: string | null) => (u && /^https:\/\/([a-z0-9-]+\.)*(facebook\.com|fb\.watch)\//i.test(u) ? u : null);
 
 export default function Content() {
-  const { s } = useData();
+  const { inSel, inA, inB, pair, on, multi, selLabel } = useSlice();
+  const keep = on ? inA : inSel;
   const dark = useIsDark();
   const { rows, error } = useSet<Post>(["posts"]);
   const [pg, setPg] = useState("all"), [ty, setTy] = useState("all"), [q, setQ] = useState("");
-  const list = useMemo(() => (rows ?? []).filter((r) => { const m = Number(r[0].slice(5)); return s.years.includes(r[0].slice(0, 4)) && m >= s.from && m <= s.to && (pg === "all" || pageOf(r[1]) === pg) && (ty === "all" || r[5] === ty) && (!q || r[2].toLocaleLowerCase("vi").includes(q.toLocaleLowerCase("vi"))); }), [rows, s, pg, ty, q]);
+  const list = useMemo(() => (rows ?? []).filter((r) => { return keep(r[0]) && (pg === "all" || pageOf(r[1]) === pg) && (ty === "all" || r[5] === ty) && (!q || r[2].toLocaleLowerCase("vi").includes(q.toLocaleLowerCase("vi"))); }), [rows, keep, pg, ty, q]);
+  const base = useMemo(() => (multi ? [] : (rows ?? []).filter((r) => inB(r[0]) && (pg === "all" || pageOf(r[1]) === pg) && (ty === "all" || r[5] === ty))), [rows, multi, inB, pg, ty]);
   if (!rows) return <Loading error={error} />;
   const agg = (k: (r: Post) => string) => { const m = new Map<string, { n: number; r: number; e: number }>(); for (const r of list) { const o = m.get(k(r)) ?? { n: 0, r: 0, e: 0 }; o.n++; o.r += r[8] ?? 0; o.e += r[13] ?? 0; m.set(k(r), o); } return [...m]; };
   const mon = agg((r) => r[0]).sort((a, b) => a[0].localeCompare(b[0]));
   const types = agg((r) => r[5] ?? "Khác").sort((a, b) => b[1].n - a[1].n);
   const reach = list.reduce((a, r) => a + (r[8] ?? 0), 0), eng = list.reduce((a, r) => a + (r[13] ?? 0), 0);
+  const br = sumOf(base, (r) => r[8]), be = sumOf(base, (r) => r[13]), vs = base.length ? pair.labelB : undefined;
+  const d = (x: number, y: number) => (vs ? { cur: x, prev: y, vs } : {});
+  const perPost = (t: string) => { const l = rows.filter((r) => r[0] === t && (pg === "all" || pageOf(r[1]) === pg) && (ty === "all" || r[5] === ty)); return l.length ? sumOf(l, (r) => r[13]) / l.length : null; };
   return (
     <>
-      <PageTitle title="Bài đăng fanpage" desc="Mỗi dòng là một bài trong một tháng, gồm cả phần trả phí và tự nhiên (sheet “Fanpage trả phí + tự nhiên”)." right={<div className="flex flex-wrap gap-2"><select className={selectCls} aria-label="Trang" value={pg} onChange={(e) => setPg(e.target.value)}><option value="all">Mọi trang</option>{["Barona", "Vị Xưa", "Đại Nhất", "Hương Xưa", "Barona USA"].map((x) => <option key={x}>{x}</option>)}</select><select className={selectCls} aria-label="Loại bài" value={ty} onChange={(e) => setTy(e.target.value)}><option value="all">Mọi loại</option>{["Video", "Thước phim", "Ảnh", "Liên kết"].map((x) => <option key={x}>{x}</option>)}</select></div>} />
+      <PageTitle title={`Bài đăng fanpage · ${on ? pair.labelA : selLabel}`} desc="Mỗi dòng là một bài trong một tháng, gồm cả phần trả phí và tự nhiên (sheet “Fanpage trả phí + tự nhiên”)." right={<div className="flex flex-wrap gap-2"><select className={selectCls} aria-label="Trang" value={pg} onChange={(e) => setPg(e.target.value)}><option value="all">Mọi trang</option>{["Barona", "Vị Xưa", "Đại Nhất", "Hương Xưa", "Barona USA"].map((x) => <option key={x}>{x}</option>)}</select><select className={selectCls} aria-label="Loại bài" value={ty} onChange={(e) => setTy(e.target.value)}><option value="all">Mọi loại</option>{["Video", "Thước phim", "Ảnh", "Liên kết"].map((x) => <option key={x}>{x}</option>)}</select></div>} />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Kpi label="Số bài" value={fmtNum(list.length)} /><Kpi label="Tổng lượt tiếp cận" value={fmtNum(reach)} hint="Cộng từng bài, có trùng người" />
-        <Kpi label="Cảm xúc, bình luận, chia sẻ" value={fmtNum(eng)} hint={`${fmtNum(ratio(eng, list.length))} mỗi bài`} /><Kpi label="Tương tác ÷ tiếp cận" value={fmtPct(ratio(eng, reach), 2)} />
+        <Kpi label="Số bài" value={fmtNum(list.length)} {...d(list.length, base.length)} /><Kpi label="Tiếp cận mỗi bài" value={fmtNum(ratio(reach, list.length))} {...(vs ? d(ratio(reach, list.length), ratio(br, base.length)) : { hint: `Tổng ${fmtNum(reach)}, có trùng người` })} />
+        <Kpi label="Tương tác mỗi bài" value={fmtNum(ratio(eng, list.length))} {...(vs ? d(ratio(eng, list.length), ratio(be, base.length)) : { hint: `Tổng ${fmtNum(eng)}` })} /><Kpi label="Tương tác ÷ tiếp cận" value={fmtPct(ratio(eng, reach), 2)} {...d(ratio(eng, reach), ratio(be, br))} />
       </div>
       <div className="mt-4 grid gap-4 xl:grid-cols-3">
-        <Card className="xl:col-span-2" title="Tương tác mỗi bài theo tháng" subtitle="Cảm xúc + bình luận + chia sẻ, chia cho số bài"><ComboChart data={mon.map(([t, o]) => ({ t: monthLabel(t), e: o.e / o.n }))} xKey="t" height={240} fmt={fmtNum} series={[{ key: "e", label: "Tương tác/bài", color: accent(dark) }]} /></Card>
+        <Card className="xl:col-span-2" title="Tương tác mỗi bài theo tháng" subtitle="Cảm xúc + bình luận + chia sẻ, chia cho số bài">{on ? <PairChart height={240} fmt={fmtNum} get={perPost} /> : <ComboChart data={mon.map(([t, o]) => ({ t: monthLabel(t), e: o.e / o.n }))} xKey="t" height={240} fmt={fmtNum} series={[{ key: "e", label: "Tương tác/bài", color: accent(dark) }]} />}</Card>
         <Card title="Video hay ảnh?" subtitle="Tiếp cận bình quân mỗi bài"><ComboChart vertical labels height={240} data={types.map(([t, o]) => ({ t: `${t} (${o.n})`, r: o.r / o.n }))} xKey="t" fmt={fmtNum} series={[{ key: "r", label: "Tiếp cận/bài", color: accent(dark) }]} /></Card>
       </div>
       <Card className="mt-4" title="Danh sách bài" right={<input className={`${selectCls} w-56`} placeholder="Tìm trong tiêu đề…" aria-label="Tìm bài" value={q} onChange={(e) => setQ(e.target.value)} />}>

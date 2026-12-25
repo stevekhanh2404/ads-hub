@@ -25,7 +25,7 @@ export function Delta({ cur, prev, higherIsBetter = true, neutral = false, vs }:
   const good = higherIsBetter ? d >= 0 : d <= 0;
   const Icon = d >= 0 ? ArrowUpRight : ArrowDownRight;
   return (
-    <span className={`inline-flex items-center gap-x-0.5 text-xs font-medium ${vs ? "flex-wrap" : "whitespace-nowrap"} ${neutral ? "text-ink" : good ? "text-good" : "text-bad"}`}>
+    <span className={`inline-flex items-center gap-x-0.5 align-middle text-xs font-medium ${vs ? "flex-wrap" : "whitespace-nowrap"} ${neutral ? "text-ink" : good ? "text-good" : "text-bad"}`}>
       <Icon size={14} aria-hidden />{d < 0 ? "−" : "+"}{fmtPct(Math.abs(d))}{vs && <span className="font-normal text-muted">&nbsp;so với {vs}</span>}
     </span>
   );

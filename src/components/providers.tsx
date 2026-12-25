@@ -3,9 +3,10 @@ import { useTheme } from "next-themes";
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { decode, GROUPS, YEARS, type CoreRaw, type Fact } from "@/lib/kpi";
 import type { Platform } from "@/lib/palette";
+import { comparePair, periodLabel, pick, type CmpMode } from "@/lib/period";
 
-export interface Slicer { years: string[]; from: number; to: number; brand: string; platform: Platform | "all" }
-const INIT: Slicer = { years: YEARS, from: 1, to: 12, brand: "all", platform: "all" };
+export interface Slicer { years: string[]; months: number[]; brand: string; platform: Platform | "all"; cmpOn: boolean; cmpMode: CmpMode; cmpYear: string; cmpMonths: number[] }
+const INIT: Slicer = { years: YEARS, months: [], brand: "all", platform: "all", cmpOn: false, cmpMode: "yoy", cmpYear: "2025", cmpMonths: [] };
 
 interface Ctx { core: CoreRaw; facts: Fact[]; s: Slicer; set: (p: Partial<Slicer>) => void; reset: () => void }
 const DataCtx = createContext<Ctx | null>(null);
@@ -25,22 +26,22 @@ export function useData() {
 export const brandMatch = (sel: string, b: string) => sel === "all" || sel === b || (sel.startsWith("g:") && GROUPS[sel.slice(2)]?.includes(b));
 
 /**
- * cur = mọi dòng khớp bộ lọc.
- * same = cùng nhãn hàng/nền tảng nhưng mọi năm chỉ lấy những tháng mà năm mới nhất ĐÃ CÓ số (so sánh cùng kỳ).
+ * sel  = các tháng đang chọn, cur = dòng số của các tháng đó (biểu đồ xu hướng dùng cái này)
+ * A, B = hai vế của mọi phép so sánh, kèm nhãn. Khi chưa bật So sánh, B là cùng kỳ năm trước.
+ * Chọn nhiều năm mà chưa bật So sánh thì A là năm mới nhất trong số đó, để tăng giảm luôn có nghĩa.
  */
 export function useSlice() {
   const { facts, s } = useData();
   return useMemo(() => {
-    const dim = (f: Fact) => brandMatch(s.brand, f.brand) && (s.platform === "all" || f.platform === s.platform) && f.month >= s.from && f.month <= s.to;
-    const last = [...s.years].sort().at(-1) ?? "2026";
-    const have = new Set(facts.filter((f) => f.year === last).map((f) => f.month));
+    const avail = [...new Set(facts.map((f) => f.t))].sort();
+    const dim = (f: Fact) => brandMatch(s.brand, f.brand) && (s.platform === "all" || f.platform === s.platform);
     const all = facts.filter(dim);
-    const cur = all.filter((f) => s.years.includes(f.year));
-    const same = all.filter((f) => have.has(f.month));
-    const ms = [...have].filter((m) => m >= s.from && m <= s.to).sort((a, b) => a - b);
-    const prev = String(Number(last) - 1);
-    const span = ms.length ? (ms.length === 1 ? `T${ms[0]}` : `T${ms[0]}–T${ms.at(-1)}`) : "–";
-    return { cur, same, last, prev, span, months: ms, dim, hasPrev: YEARS.includes(prev) };
+    const sel = pick(s, avail);
+    const multi = s.years.length > 1 && !s.cmpOn;
+    const last = [...s.years].sort().at(-1) ?? "2026";
+    const pair = comparePair(multi ? { years: [last], months: s.months } : s, s.cmpOn ? { mode: s.cmpMode, year: s.cmpYear, months: s.cmpMonths } : { mode: "yoy", year: "", months: [] }, avail);
+    const S = new Set(sel), a = new Set(pair.a), b = new Set(pair.b);
+    return { avail, all, sel, inSel: (t: string) => S.has(t), inA: (t: string) => a.has(t), inB: (t: string) => b.has(t), cur: all.filter((f) => S.has(f.t)), A: all.filter((f) => a.has(f.t)), B: all.filter((f) => b.has(f.t)), pair, multi, on: s.cmpOn, selLabel: periodLabel(sel) };
   }, [facts, s]);
 }
 

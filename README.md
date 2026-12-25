@@ -26,3 +26,10 @@ Khi thêm T12/2026: bỏ dòng loại tháng 12 trong `files.py`, trỏ `K26` sa
 
 `APP_PASSWORD`, `AUTH_SECRET`, `CRON_SECRET`, `DATA_KEY` bắt buộc. `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `SMTP_USER`, `SMTP_PASS`, `ALERT_EMAIL_TO` cho cảnh báo.
 Cảnh báo tự động gửi 08:00 ngày 5 hằng tháng (`vercel.json`), ngưỡng ở `src/config/alert-rules.ts`.
+
+## Chọn kỳ và so sánh
+
+- Bấm một năm, quý hoặc tháng để chỉ xem kỳ đó, bấm lại để bỏ chọn, giữ Ctrl/Cmd để chọn thêm. Mọi thẻ số, biểu đồ và bảng cùng đổi.
+- Nút **So sánh**: cùng kỳ năm trước, kỳ liền trước hoặc tự chọn kỳ. Trang **So sánh nhiều kỳ** đặt 2 đến 6 năm, quý, tháng cạnh nhau.
+- So theo ngày chỉ có cho TikTok Shop vì báo cáo KPI ghi quảng cáo theo tháng.
+- Logic chọn kỳ nằm ở `src/lib/period.ts`.
