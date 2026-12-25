@@ -1,7 +1,7 @@
 import "server-only";
 
 // Lớp 1: đếm trong bộ nhớ, trả thông báo rõ ràng cho người dùng.
-// Mỗi instance của Vercel có bộ đếm riêng, nên lớp chặn chính là rule "Login rate limit" trong Vercel Firewall.
+// Mỗi instance của Vercel có bộ đếm riêng và mất khi khởi động lại. Muốn chặn chắc cần thêm rule rate limit cho POST /api/login trong Vercel Firewall.
 export const MAX_ATTEMPTS = 5;
 export const WINDOW_MS = 10 * 60 * 1000;
 const MAX_KEYS = 5000;
