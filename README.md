@@ -1,4 +1,4 @@
-# Ads Hub – Quản lý quảng cáo đa kênh (private)
+# Ads Hub – Quản lý quảng cáo đa kênh
 
 Webapp nội bộ theo dõi **ngân sách, kế hoạch, tài khoản và hiệu quả** quảng cáo Meta (FB/IG), TikTok, Google, Shopee, Zalo.
 Next.js 16 (App Router) · Tailwind 4 · Recharts · triển khai trên Vercel.
